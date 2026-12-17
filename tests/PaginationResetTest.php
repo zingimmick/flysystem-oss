@@ -6,7 +6,6 @@ namespace Zing\Flysystem\Oss\Tests;
 
 use League\Flysystem\DirectoryAttributes;
 use League\Flysystem\FileAttributes;
-use League\Flysystem\StorageAttributes;
 use OSS\Model\ObjectInfo;
 use OSS\Model\ObjectListInfo;
 use OSS\Model\PrefixInfo;
@@ -108,7 +107,10 @@ final class PaginationResetTest extends TestCase
         $this->expectListPage('', '', true, $this->page(''));
 
         $this->assertSame(
-            ['files' => [], 'directories' => []],
+            [
+                'files' => [],
+                'directories' => [],
+            ],
             $this->paths($this->ossAdapter->listContents('', true))
         );
     }
@@ -158,8 +160,8 @@ final class PaginationResetTest extends TestCase
     }
 
     /**
-     * @param list<ObjectInfo> $objects
-     * @param list<PrefixInfo> $prefixes
+     * @param list<\OSS\Model\ObjectInfo> $objects
+     * @param list<\OSS\Model\PrefixInfo> $prefixes
      */
     private function page(string $nextMarker, array $objects = [], array $prefixes = []): ObjectListInfo
     {
@@ -193,13 +195,16 @@ final class PaginationResetTest extends TestCase
     }
 
     /**
-     * @param iterable<StorageAttributes> $items
+     * @param iterable<\League\Flysystem\StorageAttributes> $items
      *
      * @return array{files: list<string>, directories: list<string>}
      */
     private function paths(iterable $items): array
     {
-        $paths = ['files' => [], 'directories' => []];
+        $paths = [
+            'files' => [],
+            'directories' => [],
+        ];
         foreach ($items as $item) {
             if ($item instanceof FileAttributes) {
                 $paths['files'][] = $item->path();
