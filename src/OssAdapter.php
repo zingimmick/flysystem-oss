@@ -325,7 +325,8 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
                 );
             }
 
-            return $model->getObjectList() !== [];
+            // A directory may exist only as a common prefix without an explicit marker object.
+            return $model->getObjectList() !== [] || $model->getPrefixList() !== [];
         } catch (OssException|RequestCore_Exception $ossException) {
             throw UnableToCheckDirectoryExistence::forLocation($path, $ossException);
         }

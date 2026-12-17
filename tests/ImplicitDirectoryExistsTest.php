@@ -11,14 +11,11 @@ use OSS\OssClient;
 use Zing\Flysystem\Oss\OssAdapter;
 
 /**
- * Reproduction tests for implicit directory misdetection.
+ * Regression tests for implicit directory detection.
  *
  * A directory can exist only through keys beneath it. In that case a delimiter
  * listing returns no Contents entry and exposes the directory in CommonPrefixes.
  * These tests also guard the explicit directory-marker and empty-directory cases.
- *
- * testImplicitDirectoryExists() is expected to fail until directoryExists() checks
- * both objects and common prefixes.
  *
  * @internal
  */
