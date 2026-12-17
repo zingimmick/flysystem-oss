@@ -62,8 +62,8 @@ final class ImplicitDirectoryExistsTest extends TestCase
     }
 
     /**
-     * @param list<ObjectInfo> $objects
-     * @param list<PrefixInfo> $prefixes
+     * @param list<\OSS\Model\ObjectInfo> $objects
+     * @param list<\OSS\Model\PrefixInfo> $prefixes
      */
     private function page(array $objects, array $prefixes): ObjectListInfo
     {
