@@ -538,6 +538,8 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
     }
 
     /**
+     * Append the objects from one page to the results collected so far.
+     *
      * @param array{prefix?: array<string>, objects?: array<array{key?: string, prefix: string|null, content-length?: string, size?: int, last-modified?: string, content-type?: string}>} $result
      * @param array<\OSS\Model\ObjectInfo>|null $objects
      *
@@ -563,6 +565,8 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
     }
 
     /**
+     * Append the common prefixes from one page to the results collected so far.
+     *
      * @param array{prefix?: array<string>, objects: array<array{key?: string, prefix: string|null, content-length?: string, size?: int, last-modified?: string, content-type?: string}>} $result
      * @param array<\OSS\Model\PrefixInfo>|null $prefixes
      *

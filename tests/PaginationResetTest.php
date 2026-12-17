@@ -13,16 +13,12 @@ use OSS\OssClient;
 use Zing\Flysystem\Oss\OssAdapter;
 
 /**
- * Reproduction for issue #1: listDirObjects() loses every page but the last.
+ * Regression tests for issue #1: paginated listings must preserve every page.
  *
- * processObjects() reinitializes $result['objects'] = [] at the start of each
- * page, so the pages accumulated by the while-loop in listDirObjects() are
- * thrown away. Consequence: listContents() returns only objects from the last
- * page, and deleteDirectory() only deletes keys from the last page.
- *
- * These tests add NO source changes. They are expected to FAIL on the current
- * code and PASS once listDirObjects() accumulates objects and prefixes across
- * all pages instead of resetting them.
+ * listDirObjects() calls processObjects() and processPrefixes() once per page.
+ * These tests verify that objects and common prefixes are appended across
+ * pages, including shallow listings, empty pages, and recursive directory
+ * deletion.
  *
  * @internal
  */
@@ -52,9 +48,7 @@ final class PaginationResetTest extends TestCase
 
         $paths = $this->paths($this->ossAdapter->listContents('', true));
 
-        // Expected: ['page1.txt', 'page2.txt']
-        // Current bug: processObjects() resets $result['objects'] on page 2,
-        // so only ['page2.txt'] survives -> this assertion fails and reproduces #1.
+        // Before the fix, page 2 replaced page 1 and only page2.txt survived.
         $this->assertSame(['page1.txt', 'page2.txt'], $paths['files']);
         $this->assertSame([], $paths['directories']);
     }
