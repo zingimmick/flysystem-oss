@@ -179,7 +179,8 @@ final class PaginationResetTest extends TestCase
             $nextMarker,
             '1000',
             '',
-            $nextMarker === '' ? 'false' : 'true',
+            // Pagination is driven by NextMarker; the SDK PHPDoc types this argument as null.
+            null,
             $objects,
             $prefixes
         );
