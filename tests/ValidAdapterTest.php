@@ -16,6 +16,11 @@ class ValidAdapterTest extends TestCase
 {
     private OssAdapter $ossAdapter;
 
+    /**
+     * @var array<string, array<int, string>>
+     */
+    private array $temporaryBuckets = [];
+
     private function getKey(): string
     {
         return (string) getenv('OSS_KEY') ?: '';
@@ -68,6 +73,12 @@ class ValidAdapterTest extends TestCase
 
         if ((string) getenv('MOCK') === 'false') {
             $this->ossAdapter->deleteDirectory('fixture');
+
+            foreach ($this->temporaryBuckets as $bucket => $keys) {
+                $this->deletePrivateBucket($this->ossAdapter->getClient(), $bucket, $keys);
+            }
+
+            $this->temporaryBuckets = [];
         }
     }
 
@@ -106,25 +117,21 @@ class ValidAdapterTest extends TestCase
         }
 
         $client = $this->ossAdapter->getClient();
-        $bucket = $this->createPrivateBucket($client);
+        $bucket = $this->createPrivateBucket($client, ['inherited-acl.txt']);
 
-        try {
-            $privateClient = $this->createClient($bucket);
-            $adapter = new OssAdapter($privateClient, $bucket);
-            $adapter->write('inherited-acl.txt', 'write', new Config());
+        $privateClient = $this->createClient($bucket);
+        $adapter = new OssAdapter($privateClient, $bucket);
+        $adapter->write('inherited-acl.txt', 'write', new Config());
 
-            $this->assertSame(
-                'default',
-                $privateClient->getObjectAcl($bucket, 'inherited-acl.txt')
-            );
-            $this->assertSame(
-                Visibility::PRIVATE,
-                $adapter->visibility('inherited-acl.txt')
-                    ->visibility()
-            );
-        } finally {
-            $this->deletePrivateBucket($client, $bucket, ['inherited-acl.txt']);
-        }
+        $this->assertSame(
+            'default',
+            $privateClient->getObjectAcl($bucket, 'inherited-acl.txt')
+        );
+        $this->assertSame(
+            Visibility::PRIVATE,
+            $adapter->visibility('inherited-acl.txt')
+                ->visibility()
+        );
     }
 
     public function testCopyWithInheritedObjectAclInPrivateBucketIsPrivate(): void
@@ -134,46 +141,30 @@ class ValidAdapterTest extends TestCase
         }
 
         $client = $this->ossAdapter->getClient();
-        $bucket = $this->createPrivateBucket($client);
+        $bucket = $this->createPrivateBucket(
+            $client,
+            ['inherited-acl-source.txt', 'inherited-acl-copy.txt']
+        );
 
-        try {
-            $privateClient = $this->createClient($bucket);
-            $adapter = new OssAdapter($privateClient, $bucket);
-            $adapter->write('inherited-acl-source.txt', 'write', new Config());
-            $this->assertSame(
-                'default',
-                $privateClient->getObjectAcl($bucket, 'inherited-acl-source.txt')
-            );
+        $privateClient = $this->createClient($bucket);
+        $adapter = new OssAdapter($privateClient, $bucket);
+        $adapter->write('inherited-acl-source.txt', 'write', new Config());
+        $this->assertSame(
+            'default',
+            $privateClient->getObjectAcl($bucket, 'inherited-acl-source.txt')
+        );
 
-            $adapter->copy('inherited-acl-source.txt', 'inherited-acl-copy.txt', new Config());
+        $adapter->copy('inherited-acl-source.txt', 'inherited-acl-copy.txt', new Config());
 
-            $this->assertContains(
-                $privateClient->getObjectAcl($bucket, 'inherited-acl-copy.txt'),
-                ['default', 'private']
-            );
-            $this->assertSame(
-                Visibility::PRIVATE,
-                $adapter->visibility('inherited-acl-copy.txt')
-                    ->visibility()
-            );
-        } finally {
-            $this->deletePrivateBucket(
-                $client,
-                $bucket,
-                ['inherited-acl-source.txt', 'inherited-acl-copy.txt']
-            );
-        }
-        // end try
-        // end try
-        // end try
-        // end try
-        // end try
-        // end try
-        // end try
-        // end try
-        // end try
-        // end try
-        // end try
+        $this->assertContains(
+            $privateClient->getObjectAcl($bucket, 'inherited-acl-copy.txt'),
+            ['default', 'private']
+        );
+        $this->assertSame(
+            Visibility::PRIVATE,
+            $adapter->visibility('inherited-acl-copy.txt')
+                ->visibility()
+        );
     }
 
     public function testCreateDir(): void
@@ -427,10 +418,14 @@ class ValidAdapterTest extends TestCase
         $this->assertSame('contents to be copied', $adapter->read('fixture/destination.txt'));
     }
 
-    private function createPrivateBucket(OssClient $client): string
+    /**
+     * @param array<int, string> $keys
+     */
+    private function createPrivateBucket(OssClient $client, array $keys): string
     {
         $bucket = 'flysystem-oss-acl-' . strtolower(bin2hex(random_bytes(6)));
         $client->createBucket($bucket, OssClient::OSS_ACL_TYPE_PRIVATE);
+        $this->temporaryBuckets[$bucket] = $keys;
 
         return $bucket;
     }
@@ -456,7 +451,6 @@ class ValidAdapterTest extends TestCase
             try {
                 $client->deleteObject($bucket, $key);
             } catch (\Throwable) {
-                // Continue cleanup so the bucket deletion is still attempted.
                 continue;
             }
         }
