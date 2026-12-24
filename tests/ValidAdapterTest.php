@@ -156,9 +156,9 @@ class ValidAdapterTest extends TestCase
 
         $adapter->copy('inherited-acl-source.txt', 'inherited-acl-copy.txt', new Config());
 
-        $this->assertContains(
-            $privateClient->getObjectAcl($bucket, 'inherited-acl-copy.txt'),
-            ['default', 'private']
+        $this->assertSame(
+            'default',
+            $privateClient->getObjectAcl($bucket, 'inherited-acl-copy.txt')
         );
         $this->assertSame(
             Visibility::PRIVATE,
