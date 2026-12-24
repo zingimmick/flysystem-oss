@@ -168,6 +168,7 @@ class ValidAdapterTest extends TestCase
         // end try
         // end try
         // end try
+        // end try
     }
 
     public function testCreateDir(): void
