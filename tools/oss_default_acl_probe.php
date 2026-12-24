@@ -58,6 +58,23 @@ try {
 } catch (\Throwable $throwable) {
     $result['error_class'] = $throwable::class;
     $result['error_message'] = $throwable->getMessage();
+    $result['error_chain'] = [];
+    for ($exception = $throwable; $exception !== null; $exception = $exception->getPrevious()) {
+        $entry = [
+            'class' => $exception::class,
+            'message' => $exception->getMessage(),
+            'code' => $exception->getCode(),
+        ];
+        if (method_exists($exception, 'getErrorCode')) {
+            $entry['error_code'] = $exception->getErrorCode();
+        }
+
+        if (method_exists($exception, 'getHTTPStatus')) {
+            $entry['http_status'] = $exception->getHTTPStatus();
+        }
+
+        $result['error_chain'][] = $entry;
+    }
 } finally {
     if ($created) {
         foreach ([$object, $copy] as $path) {
