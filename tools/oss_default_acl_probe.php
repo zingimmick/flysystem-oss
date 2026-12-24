@@ -11,10 +11,10 @@ use Zing\Flysystem\Oss\OssAdapter;
 
 $key = (string) getenv('OSS_KEY');
 $secret = (string) getenv('OSS_SECRET');
-$bucket = (string) getenv('OSS_BUCKET');
+$integrationBucket = (string) getenv('OSS_BUCKET');
 $config = [
     'provider' => new StaticCredentialsProvider($key, $secret),
-    'bucket' => $bucket,
+    'bucket' => $integrationBucket,
     'endpoint' => 'oss-cn-shanghai.aliyuncs.com',
     'cname' => false,
     'path_style' => '',
@@ -22,46 +22,59 @@ $config = [
 ];
 
 $client = new OssClient($config);
-$adapter = new OssAdapter($client, $bucket);
-$suffix = bin2hex(random_bytes(6));
-$object = 'dsh-acl-probe/' . $suffix . '.txt';
-$copy = 'dsh-acl-probe/' . $suffix . '-copy.txt';
-$result = [
-    'bucket_acl' => null,
-    'object_acl_after_put_without_acl' => null,
-    'adapter_visibility_after_put' => null,
-    'object_acl_after_put_default' => null,
-    'adapter_visibility_after_put_default' => null,
-    'copy_target_acl' => null,
-    'copy_target_adapter_visibility' => null,
-];
+$probeBucket = 'dsh-acl-probe-' . strtolower(bin2hex(random_bytes(6)));
+$object = 'source.txt';
+$copy = 'copy.txt';
+$created = false;
+$result = [];
 
 try {
-    $result['bucket_acl'] = $client->getBucketAcl($bucket);
+    $result['integration_bucket_acl'] = $client->getBucketAcl($integrationBucket);
 
-    $client->putObject($bucket, $object, 'probe', []);
-    $result['object_acl_after_put_without_acl'] = $client->getObjectAcl($bucket, $object);
-    $result['adapter_visibility_after_put'] = $adapter->visibility($object)
+    $client->createBucket($probeBucket, OssClient::OSS_ACL_TYPE_PRIVATE);
+    $created = true;
+    $result['probe_bucket'] = $probeBucket;
+    $result['probe_bucket_acl'] = $client->getBucketAcl($probeBucket);
+
+    $probeConfig = $config;
+    $probeConfig['bucket'] = $probeBucket;
+    $probeClient = new OssClient($probeConfig);
+    $probeAdapter = new OssAdapter($probeClient, $probeBucket);
+
+    $probeClient->putObject($probeBucket, $object, 'probe', []);
+    $result['object_acl_after_put_without_acl'] = $probeClient->getObjectAcl($probeBucket, $object);
+    $result['adapter_visibility_after_put'] = $probeAdapter->visibility($object)
         ->visibility();
 
-    $client->putObjectAcl($bucket, $object, 'default');
-    $result['object_acl_after_put_default'] = $client->getObjectAcl($bucket, $object);
-    $result['adapter_visibility_after_put_default'] = $adapter->visibility($object)
+    $probeClient->putObjectAcl($probeBucket, $object, 'default');
+    $result['object_acl_after_put_default'] = $probeClient->getObjectAcl($probeBucket, $object);
+    $result['adapter_visibility_after_put_default'] = $probeAdapter->visibility($object)
         ->visibility();
 
-    $adapter->copy($object, $copy, new Config());
-    $result['copy_target_acl'] = $client->getObjectAcl($bucket, $copy);
-    $result['copy_target_adapter_visibility'] = $adapter->visibility($copy)
+    $probeAdapter->copy($object, $copy, new Config());
+    $result['copy_target_acl'] = $probeClient->getObjectAcl($probeBucket, $copy);
+    $result['copy_target_adapter_visibility'] = $probeAdapter->visibility($copy)
         ->visibility();
 } catch (\Throwable $throwable) {
     $result['error_class'] = $throwable::class;
     $result['error_message'] = $throwable->getMessage();
 } finally {
-    foreach ([$object, $copy] as $path) {
+    if ($created) {
+        foreach ([$object, $copy] as $path) {
+            try {
+                $client->deleteObject($probeBucket, $path);
+            } catch (\Throwable) {
+                // Ignore object cleanup failures; still attempt bucket cleanup.
+            }
+        }
+
         try {
-            $client->deleteObject($bucket, $path);
-        } catch (\Throwable) {
-            // Ignore cleanup failures; the probe result is already captured.
+            $client->deleteBucket($probeBucket);
+            $result['probe_bucket_deleted'] = true;
+        } catch (\Throwable $throwable) {
+            $result['probe_bucket_deleted'] = false;
+            $result['cleanup_error_class'] = $throwable::class;
+            $result['cleanup_error_message'] = $throwable->getMessage();
         }
     }
 }
