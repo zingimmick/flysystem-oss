@@ -47,6 +47,8 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
 
     private const MAX_KEYS = 1000;
 
+    private const OSS_ACL_TYPE_DEFAULT = 'default';
+
     private const AVAILABLE_OPTIONS = [
         OssClient::OSS_REQUEST_PAYER,
         OssClient::OSS_OBJECT_ACL,
@@ -196,12 +198,18 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
             return;
         }
 
+        /** @var string|null $visibility */
+        $visibility = $config->get(Config::OPTION_VISIBILITY);
+        $retainDefaultAcl = false;
+
         try {
-            /** @var string|null $visibility */
-            $visibility = $config->get(Config::OPTION_VISIBILITY);
             if ($visibility === null && $config->get('retain_visibility', true)) {
-                $visibility = $this->visibility($source)
-                    ->visibility();
+                $sourceAcl = $this->getObjectAcl($source);
+                if ($sourceAcl === self::OSS_ACL_TYPE_DEFAULT) {
+                    $retainDefaultAcl = true;
+                } else {
+                    $visibility = $this->visibilityConverter->aclToVisibility($sourceAcl);
+                }
             }
         } catch (FilesystemOperationFailed $filesystemOperationFailed) {
             throw UnableToCopyFile::fromLocationTo($source, $destination, $filesystemOperationFailed);
@@ -211,13 +219,21 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
             Config::OPTION_VISIBILITY => $visibility ?: Visibility::PRIVATE,
         ]);
 
+        $options = $this->createOptionsFromConfig($config);
+        if (
+            $retainDefaultAcl
+            && $config->get(OssClient::OSS_OBJECT_ACL, '__NOT_SET__') === '__NOT_SET__'
+        ) {
+            $options[OssClient::OSS_HEADERS][OssClient::OSS_OBJECT_ACL] = self::OSS_ACL_TYPE_DEFAULT;
+        }
+
         try {
             $this->ossClient->copyObject(
                 $this->bucket,
                 $this->pathPrefixer->prefixPath($source),
                 $this->bucket,
                 $this->pathPrefixer->prefixPath($destination),
-                $this->createOptionsFromConfig($config)
+                $options
             );
         } catch (OssException|RequestCore_Exception $ossException) {
             throw UnableToCopyFile::fromLocationTo($source, $destination, $ossException);
@@ -279,6 +295,18 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
 
     public function visibility(string $path): FileAttributes
     {
+        $result = $this->getObjectAcl($path);
+        if ($result === self::OSS_ACL_TYPE_DEFAULT) {
+            $result = $this->getBucketAcl($path);
+        }
+
+        $visibility = $this->visibilityConverter->aclToVisibility($result);
+
+        return new FileAttributes($path, null, $visibility);
+    }
+
+    private function getObjectAcl(string $path): string
+    {
         try {
             $result = $this->ossClient->getObjectAcl($this->bucket, $this->pathPrefixer->prefixPath($path));
             if ($result === null) {
@@ -288,9 +316,38 @@ class OssAdapter implements FilesystemAdapter, PublicUrlGenerator, ChecksumProvi
             throw UnableToRetrieveMetadata::visibility($path, $ossException->getMessage(), $ossException);
         }
 
-        $visibility = $this->visibilityConverter->aclToVisibility($result);
+        return $result;
+    }
 
-        return new FileAttributes($path, null, $visibility);
+    private function getBucketAcl(string $path): string
+    {
+        try {
+            $result = $this->ossClient->getBucketAcl($this->bucket);
+            if ($result === null) {
+                throw UnableToRetrieveMetadata::visibility($path, 'The OSS server returns NULL for the bucket ACL.');
+            }
+        } catch (OssException|RequestCore_Exception $ossException) {
+            throw UnableToRetrieveMetadata::visibility($path, $ossException->getMessage(), $ossException);
+        }
+
+        if (
+            ! \in_array(
+                $result,
+                [
+                    OssClient::OSS_ACL_TYPE_PRIVATE,
+                    OssClient::OSS_ACL_TYPE_PUBLIC_READ,
+                    OssClient::OSS_ACL_TYPE_PUBLIC_READ_WRITE,
+                ],
+                true
+            )
+        ) {
+            throw UnableToRetrieveMetadata::visibility(
+                $path,
+                \sprintf('Unexpected OSS bucket ACL: %s.', $result)
+            );
+        }
+
+        return $result;
     }
 
     public function fileExists(string $path): bool
