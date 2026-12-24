@@ -163,6 +163,7 @@ class ValidAdapterTest extends TestCase
                 ['inherited-acl-source.txt', 'inherited-acl-copy.txt']
             );
         }
+        // end try
     }
 
     public function testCreateDir(): void
@@ -446,6 +447,7 @@ class ValidAdapterTest extends TestCase
                 $client->deleteObject($bucket, $key);
             } catch (\Throwable) {
                 // Continue cleanup so the bucket deletion is still attempted.
+                continue;
             }
         }
 
