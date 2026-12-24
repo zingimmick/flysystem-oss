@@ -101,6 +101,10 @@ class ValidAdapterTest extends TestCase
 
     public function testInheritedObjectAclInPrivateBucketIsPrivate(): void
     {
+        if ($this->isBucketEndpoint()) {
+            $this->markTestSkipped('Temporary buckets use the standard endpoint.');
+        }
+
         $client = $this->ossAdapter->getClient();
         $bucket = $this->createPrivateBucket($client);
 
@@ -125,6 +129,10 @@ class ValidAdapterTest extends TestCase
 
     public function testCopyWithInheritedObjectAclInPrivateBucketIsPrivate(): void
     {
+        if ($this->isBucketEndpoint()) {
+            $this->markTestSkipped('Temporary buckets use the standard endpoint.');
+        }
+
         $client = $this->ossAdapter->getClient();
         $bucket = $this->createPrivateBucket($client);
 
