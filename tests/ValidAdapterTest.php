@@ -16,6 +16,11 @@ class ValidAdapterTest extends TestCase
 {
     private OssAdapter $ossAdapter;
 
+    /**
+     * @var array<string, array<int, string>>
+     */
+    private array $temporaryBuckets = [];
+
     private function getKey(): string
     {
         return (string) getenv('OSS_KEY') ?: '';
@@ -68,6 +73,12 @@ class ValidAdapterTest extends TestCase
 
         if ((string) getenv('MOCK') === 'false') {
             $this->ossAdapter->deleteDirectory('fixture');
+
+            foreach ($this->temporaryBuckets as $bucket => $keys) {
+                $this->deletePrivateBucket($this->ossAdapter->getClient(), $bucket, $keys);
+            }
+
+            $this->temporaryBuckets = [];
         }
     }
 
@@ -85,6 +96,75 @@ class ValidAdapterTest extends TestCase
             'retain_visibility' => false,
         ]));
         $this->assertSame(Visibility::PRIVATE, $this->ossAdapter->visibility('fixture/copy.txt')->visibility());
+    }
+
+    public function testInheritedObjectAclIsReportedAsDefault(): void
+    {
+        $path = 'fixture/inherited-acl.txt';
+        $this->ossAdapter->write($path, 'write', new Config());
+
+        $this->assertSame(
+            'default',
+            $this->ossAdapter->getClient()
+                ->getObjectAcl($this->getBucket(), $path)
+        );
+    }
+
+    public function testInheritedObjectAclInPrivateBucketIsPrivate(): void
+    {
+        if ($this->isBucketEndpoint()) {
+            $this->markTestSkipped('Temporary buckets use the standard endpoint.');
+        }
+
+        $client = $this->ossAdapter->getClient();
+        $bucket = $this->createPrivateBucket($client, ['inherited-acl.txt']);
+
+        $privateClient = $this->createClient($bucket);
+        $adapter = new OssAdapter($privateClient, $bucket);
+        $adapter->write('inherited-acl.txt', 'write', new Config());
+
+        $this->assertSame(
+            'default',
+            $privateClient->getObjectAcl($bucket, 'inherited-acl.txt')
+        );
+        $this->assertSame(
+            Visibility::PRIVATE,
+            $adapter->visibility('inherited-acl.txt')
+                ->visibility()
+        );
+    }
+
+    public function testCopyWithInheritedObjectAclInPrivateBucketIsPrivate(): void
+    {
+        if ($this->isBucketEndpoint()) {
+            $this->markTestSkipped('Temporary buckets use the standard endpoint.');
+        }
+
+        $client = $this->ossAdapter->getClient();
+        $bucket = $this->createPrivateBucket(
+            $client,
+            ['inherited-acl-source.txt', 'inherited-acl-copy.txt']
+        );
+
+        $privateClient = $this->createClient($bucket);
+        $adapter = new OssAdapter($privateClient, $bucket);
+        $adapter->write('inherited-acl-source.txt', 'write', new Config());
+        $this->assertSame(
+            'default',
+            $privateClient->getObjectAcl($bucket, 'inherited-acl-source.txt')
+        );
+
+        $adapter->copy('inherited-acl-source.txt', 'inherited-acl-copy.txt', new Config());
+
+        $this->assertSame(
+            'default',
+            $privateClient->getObjectAcl($bucket, 'inherited-acl-copy.txt')
+        );
+        $this->assertSame(
+            Visibility::PRIVATE,
+            $adapter->visibility('inherited-acl-copy.txt')
+                ->visibility()
+        );
     }
 
     public function testCreateDir(): void
@@ -336,5 +416,45 @@ class ValidAdapterTest extends TestCase
         $this->assertTrue($adapter->fileExists('fixture/destination.txt'));
         $this->assertSame(Visibility::PRIVATE, $adapter->visibility('fixture/destination.txt')->visibility());
         $this->assertSame('contents to be copied', $adapter->read('fixture/destination.txt'));
+    }
+
+    /**
+     * @param array<int, string> $keys
+     */
+    private function createPrivateBucket(OssClient $client, array $keys): string
+    {
+        $bucket = 'flysystem-oss-acl-' . strtolower(bin2hex(random_bytes(6)));
+        $client->createBucket($bucket, OssClient::OSS_ACL_TYPE_PRIVATE);
+        $this->temporaryBuckets[$bucket] = $keys;
+
+        return $bucket;
+    }
+
+    private function createClient(string $bucket): OssClient
+    {
+        return new OssClient([
+            'provider' => new StaticCredentialsProvider($this->getKey(), $this->getSecret()),
+            'bucket' => $bucket,
+            'endpoint' => $this->getEndpoint(),
+            'cname' => $this->isBucketEndpoint(),
+            'path_style' => '',
+            'region' => '',
+        ]);
+    }
+
+    /**
+     * @param array<int, string> $keys
+     */
+    private function deletePrivateBucket(OssClient $client, string $bucket, array $keys): void
+    {
+        foreach ($keys as $key) {
+            try {
+                $client->deleteObject($bucket, $key);
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        $client->deleteBucket($bucket);
     }
 }
