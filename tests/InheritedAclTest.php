@@ -90,6 +90,7 @@ final class InheritedAclTest extends TestCase
             ->andReturn(null);
 
         $this->ossAdapter->copy('source.txt', 'destination.txt', new Config());
+        $this->addToAssertionCount(1);
     }
 
     private function mockObjectAcl(string $path, string $acl): void
